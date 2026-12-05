@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
-import { OrderTracker } from "@/components/order/OrderTracker";
-import { getRestaurant, orderDetail } from "@/lib/orders";
+import { OrderPageClient } from "@/components/order/OrderPageClient";
+import { getRestaurant } from "@/lib/orders";
 
 export const dynamic = "force-dynamic";
 
@@ -13,15 +13,15 @@ export default async function OrderPage({
   const restaurant = getRestaurant(slug);
   if (!restaurant) notFound();
 
-  const order = orderDetail(id);
-  if (!order || order.restaurantId !== restaurant.id) notFound();
-
+  // The order is loaded in the browser from /api/orders/<id>: on serverless hosts the page
+  // renderer and the API handlers run in separate processes with separate demo stores, so a
+  // server-side lookup here would 404 an order that exists.
   return (
-    <OrderTracker
+    <OrderPageClient
       slug={slug}
+      orderId={id}
       restaurantName={restaurant.name}
       phone={restaurant.phone}
-      initialOrder={order}
     />
   );
 }

@@ -55,4 +55,7 @@ ready to apply when you create a project. To switch, replace `lib/db.ts` reads/w
 - UPI is **simulated**: no gateway, no money moves, the UI labels it as such.
 - Cart and table context live in `localStorage`/cookies, not accounts.
 - Live updates use polling, not websockets.
+- The store is per-process memory, so on a serverless host (Vercel) orders live only in the warm
+  API function: links survive while it stays warm and are lost on a cold start. The order page
+  therefore loads the order via `/api/orders/<id>` in the browser, never during server render.
 - Menu photography is illustrative.
