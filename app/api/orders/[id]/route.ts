@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { orderDetail, transitionOrder } from "@/lib/orders";
 import { getStaffRole } from "@/lib/session";
-import { db } from "@/lib/db";
+import { db, syncDb } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
@@ -10,6 +10,7 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> },
 ) {
   const { id } = await params;
+  await syncDb();
   const order = orderDetail(id);
   if (!order) {
     return NextResponse.json({ error: "Order not found" }, { status: 404 });
@@ -26,6 +27,7 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> },
 ) {
   const { id } = await params;
+  await syncDb();
   const existing = orderDetail(id);
   if (!existing) {
     return NextResponse.json({ error: "Order not found" }, { status: 404 });
@@ -44,7 +46,7 @@ export async function PATCH(
   }
 
   const action = String((body as Record<string, unknown>).action ?? "");
-  const result = transitionOrder(id, action);
+  const result = await transitionOrder(id, action);
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: result.status });
   }

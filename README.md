@@ -44,6 +44,14 @@ The demo runs on a **file-backed local store**: `lib/db.ts` keeps the database i
 writes through to `data/zawdx.json` (gitignored), so orders survive a dev restart. Delete that
 file to reseed.
 
+### Shared store on serverless hosts
+
+A serverless deploy (Vercel) runs several isolated instances, each with its own memory and a
+read-only filesystem, so orders written by one instance are invisible to the next and links
+die on a cold start. Set `KV_REST_API_URL` and `KV_REST_API_TOKEN` (Vercel → Storage → Upstash
+Redis, free tier) and the demo store is read from and written to Redis instead: order links then
+work across instances and restarts. Locally both variables are unset, so nothing changes.
+
 Supabase is **not wired yet** — no credentials are configured. `supabase/schema.sql` contains
 the matching reference schema (restaurants, memberships, dining_tables, categories, menu_items,
 orders, order_items, payment_attempts) with RLS policies and realtime publication statements,

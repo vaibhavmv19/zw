@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server";
+import { syncDb } from "@/lib/db";
 import { activeOrders, createOrder, getRestaurant, recentOrders } from "@/lib/orders";
 import { getStaffRole } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
+  await syncDb();
   const url = new URL(request.url);
   const slug = url.searchParams.get("slug") ?? "";
   const restaurant = getRestaurant(slug);
@@ -25,6 +27,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  await syncDb();
   let body: unknown;
   try {
     body = await request.json();
@@ -33,7 +36,7 @@ export async function POST(request: Request) {
   }
 
   const payload = body as Record<string, unknown>;
-  const result = createOrder({
+  const result = await createOrder({
     slug: String(payload.slug ?? ""),
     tableCode: String(payload.tableCode ?? ""),
     guestName: typeof payload.guestName === "string" ? payload.guestName : "",

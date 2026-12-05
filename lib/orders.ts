@@ -83,7 +83,7 @@ export type CreateOrderResult =
   | { ok: true; order: OrderDetail }
   | { ok: false; error: string; status: number };
 
-export function createOrder(input: CreateOrderInput): CreateOrderResult {
+export async function createOrder(input: CreateOrderInput): Promise<CreateOrderResult> {
   const restaurant = getRestaurant(input.slug);
   if (!restaurant) return { ok: false, error: "Restaurant not found", status: 404 };
 
@@ -116,7 +116,7 @@ export function createOrder(input: CreateOrderInput): CreateOrderResult {
   const paymentMethod: PaymentMethod = input.paymentMethod === "cash" ? "cash" : "upi";
   const orderId = newId("ord");
 
-  const created = mutate((state) => {
+  const created = await mutate((state) => {
     const sequence = 1000 + state.orders.length + 1;
     const order: Order = {
       id: orderId,
@@ -184,10 +184,10 @@ const NEXT: Record<string, { from: OrderStatus[]; to: OrderStatus }> = {
 
 export type OrderAction = keyof typeof NEXT;
 
-export function transitionOrder(
+export async function transitionOrder(
   id: string,
   action: string,
-): { ok: true; order: OrderDetail } | { ok: false; error: string; status: number } {
+): Promise<{ ok: true; order: OrderDetail } | { ok: false; error: string; status: number }> {
   const rule = NEXT[action];
   if (!rule) return { ok: false, error: "Unknown action", status: 400 };
 
@@ -203,7 +203,7 @@ export function transitionOrder(
   }
 
   const now = new Date().toISOString();
-  mutate((state) => {
+  await mutate((state) => {
     const target = state.orders.find((o) => o.id === id)!;
     target.status = rule.to;
     target.updatedAt = now;
@@ -227,10 +227,10 @@ export function transitionOrder(
   return { ok: true, order: orderDetail(id)! };
 }
 
-export function updateMenuItem(
+export async function updateMenuItem(
   id: string,
   patch: { price?: number; available?: boolean },
-): { ok: boolean; error?: string } {
+): Promise<{ ok: boolean; error?: string }> {
   const state = db();
   const item = state.menuItems.find((m) => m.id === id);
   if (!item) return { ok: false, error: "Menu item not found" };
@@ -242,7 +242,7 @@ export function updateMenuItem(
     }
   }
 
-  mutate((state) => {
+  await mutate((state) => {
     const target = state.menuItems.find((m) => m.id === id)!;
     if (patch.price !== undefined) target.price = Math.round(Number(patch.price));
     if (patch.available !== undefined) target.available = Boolean(patch.available);

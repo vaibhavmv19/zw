@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { db } from "@/lib/db";
+import { db, syncDb } from "@/lib/db";
 import { updateMenuItem } from "@/lib/orders";
 import { getStaffRole } from "@/lib/session";
 
@@ -10,6 +10,7 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> },
 ) {
   const { id } = await params;
+  await syncDb();
   const item = db().menuItems.find((m) => m.id === id);
   if (!item) {
     return NextResponse.json({ error: "Menu item not found" }, { status: 404 });
@@ -28,7 +29,7 @@ export async function PATCH(
   }
 
   const payload = body as Record<string, unknown>;
-  const result = updateMenuItem(id, {
+  const result = await updateMenuItem(id, {
     price: payload.price === undefined ? undefined : Number(payload.price),
     available: payload.available === undefined ? undefined : Boolean(payload.available),
   });
