@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActiveOrderPill, CartBar } from "@/components/cart/CartBar";
 import { MenuBrowser } from "@/components/menu/MenuBrowser";
@@ -39,16 +40,22 @@ export default async function MenuPage({
         <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/15 to-black/45" />
 
         <div className="absolute inset-x-0 top-0 flex items-center justify-between p-3">
-          <RoundButton href="/" label="Back to demo home">
-            <ChevronLeftIcon className="h-4 w-4" />
-          </RoundButton>
+          {table ? (
+            <span className="flex items-center gap-1.5 rounded-full bg-black/45 px-3 py-1.5 text-[10.5px] font-extrabold uppercase tracking-[0.14em] text-white backdrop-blur">
+              <NfcIcon className="h-3 w-3" /> Table {table.code}
+            </span>
+          ) : (
+            <RoundButton href="/" label="Back to demo home">
+              <ChevronLeftIcon className="h-4 w-4" />
+            </RoundButton>
+          )}
           <ShareButton />
         </div>
 
         <div className="absolute inset-x-0 bottom-5 flex flex-wrap items-center gap-2 px-4">
           <Chip tone="dark">
             <NfcIcon className="h-3.5 w-3.5" />
-            {table ? `Table ${table.code}` : "NFC menu"}
+            {table ? table.zone : "NFC menu"}
           </Chip>
           <Chip tone="dark">No app needed</Chip>
         </div>
@@ -93,6 +100,15 @@ export default async function MenuPage({
               ? "Order here and the kitchen gets it instantly."
               : "to load this table's menu and order without waiting for a server."}
           </p>
+          {table ? (
+            <Link
+              replace
+              href={`/r/${slug}/bill`}
+              className="mt-1.5 inline-block text-[11px] font-extrabold text-brand"
+            >
+              View the table&apos;s bill →
+            </Link>
+          ) : null}
         </div>
       </div>
 

@@ -24,8 +24,10 @@ export function CartReview({
       <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-line bg-white/95 px-3 py-3 backdrop-blur">
         <button
           type="button"
-          onClick={() => router.back()}
-          aria-label="Go back"
+          onClick={() =>
+            router.replace(`/r/${slug}${tableCode ? `?table=${tableCode}` : ""}`)
+          }
+          aria-label="Back to the menu"
           className="grid h-9 w-9 place-items-center rounded-full bg-canvas text-ink"
         >
           <ChevronLeftIcon className="h-4 w-4" />
@@ -113,6 +115,7 @@ export function CartReview({
 
           <div className="px-4 py-3">
             <Link
+              replace
               href={`/r/${slug}${tableCode ? `?table=${tableCode}` : ""}`}
               className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-brand/40 py-2.5 text-[12.5px] font-bold text-brand"
             >
@@ -146,6 +149,7 @@ export function CartReview({
 
           <div className="sticky bottom-0 mt-4 border-t border-line bg-white/95 px-4 py-3 backdrop-blur">
             <Link
+              replace
               href={`/r/${slug}/checkout${tableCode ? `?table=${tableCode}` : ""}`}
               className="flex h-12 items-center justify-between rounded-xl bg-brand px-4 text-white shadow-[0_10px_24px_-12px_rgba(252,128,25,0.95)] transition active:scale-[0.99]"
             >

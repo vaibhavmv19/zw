@@ -14,6 +14,7 @@ export function CartBar({ slug }: { slug: string }) {
     <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30">
       <div className="pointer-events-auto mx-auto w-full max-w-[520px] px-3 pb-3">
         <Link
+          replace
           href={`/r/${slug}/cart`}
           className="flex items-center justify-between gap-3 rounded-2xl bg-brand px-4 py-3 text-white shadow-[0_14px_30px_-12px_rgba(252,128,25,0.9)] transition active:scale-[0.99]"
         >
@@ -71,6 +72,7 @@ export function ActiveOrderPill({ slug }: { slug: string }) {
   return (
     <div className="px-4 pb-1 pt-2">
       <Link
+        replace
         href={`/r/${slug}/order/${order.id}`}
         className="flex items-center gap-3 rounded-xl border border-brand/25 bg-brand-soft px-3 py-2.5"
       >

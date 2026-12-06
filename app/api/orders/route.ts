@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { syncDb } from "@/lib/db";
+import { sharedStore, syncDb } from "@/lib/db";
 import { activeOrders, createOrder, getRestaurant, recentOrders } from "@/lib/orders";
 import { getStaffRole } from "@/lib/session";
 
@@ -23,7 +23,14 @@ export async function GET(request: Request) {
   const orders =
     view === "all" ? recentOrders(restaurant.id) : activeOrders(restaurant.id);
 
-  return NextResponse.json({ orders }, { headers: { "Cache-Control": "no-store" } });
+  // On Vercel without a shared store every instance has its own demo data: tickets the board
+  // shows can be missing from the instance that answers the next request. Tell the board.
+  const perInstanceStore = process.env.VERCEL === "1" && !sharedStore();
+
+  return NextResponse.json(
+    { orders, perInstanceStore },
+    { headers: { "Cache-Control": "no-store" } },
+  );
 }
 
 export async function POST(request: Request) {

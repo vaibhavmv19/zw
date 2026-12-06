@@ -125,7 +125,7 @@ export function TableSplash({
         </p>
         <button
           type="button"
-          onClick={() => router.push(`/r/${slug}?table=${code}`)}
+          onClick={() => router.replace(`/r/${slug}?table=${code}`)}
           className="mt-4 w-full rounded-xl border border-white/15 py-2.5 text-[12.5px] font-semibold text-white/70 transition active:scale-[0.99]"
         >
           Skip to menu

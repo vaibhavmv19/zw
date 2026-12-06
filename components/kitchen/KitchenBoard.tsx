@@ -21,6 +21,17 @@ const ACTIONS: Record<string, { label: string; next: string }> = {
   ready: { label: "Served", next: "serve" },
 };
 
+const OPTIMISTIC: Record<string, OrderStatus> = {
+  accept: "accepted",
+  prepare: "preparing",
+  ready: "ready",
+  serve: "served",
+  cancel: "cancelled",
+};
+
+const MISSING_TICKET =
+  "That ticket was not found by the server that answered, so the tap did nothing. The order and this board are on different server instances — it usually reappears on the next refresh. A shared database (KV_REST_API_URL + KV_REST_API_TOKEN) makes this permanent.";
+
 export function KitchenBoard({
   slug,
   restaurantName,
@@ -35,6 +46,9 @@ export function KitchenBoard({
   const [expired, setExpired] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
   const [mounted, setMounted] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [stale, setStale] = useState(false);
+  const [perInstance, setPerInstance] = useState(false);
 
   useEffect(() => setMounted(true), []);
 
@@ -47,12 +61,20 @@ export function KitchenBoard({
         setExpired(true);
         return;
       }
-      if (!response.ok) return;
-      const data = (await response.json()) as { orders: OrderDetail[] };
+      if (!response.ok) {
+        setStale(true);
+        return;
+      }
+      const data = (await response.json()) as {
+        orders: OrderDetail[];
+        perInstanceStore?: boolean;
+      };
       setExpired(false);
       setOrders(data.orders);
+      setPerInstance(Boolean(data.perInstanceStore));
+      setStale(false);
     } catch {
-      /* transient network hiccup */
+      setStale(true);
     } finally {
       setLoaded(true);
     }
@@ -63,6 +85,10 @@ export function KitchenBoard({
       const response = await fetch(`/api/bills?slug=${encodeURIComponent(slug)}&view=staff`, {
         cache: "no-store",
       });
+      if (response.status === 401) {
+        setExpired(true);
+        return;
+      }
       if (!response.ok) return;
       const data = (await response.json()) as { bills: StaffBillView[] };
       setBills(data.bills);
@@ -83,7 +109,22 @@ export function KitchenBoard({
   }, [load, loadBills]);
 
   const act = async (order: OrderDetail, action: string) => {
+    if (pending) return;
     setPending(order.id);
+    setNotice(null);
+
+    // Move the ticket at once, so a slow or failed round trip never looks like a dead button.
+    const next = OPTIMISTIC[action];
+    if (next) {
+      setOrders((rows) =>
+        rows.flatMap((row) => {
+          if (row.id !== order.id) return [row];
+          if (next === "served" || next === "cancelled") return [];
+          return [{ ...row, status: next }];
+        }),
+      );
+    }
+
     try {
       const response = await fetch(`/api/orders/${order.id}`, {
         method: "PATCH",
@@ -94,19 +135,40 @@ export function KitchenBoard({
         setExpired(true);
         return;
       }
-      await load();
+      if (response.status === 404) {
+        setNotice(MISSING_TICKET);
+      } else if (!response.ok && response.status !== 409) {
+        // 409 means another tap or another instance already moved it; the refresh reconciles.
+        const data = (await response.json().catch(() => ({}))) as { error?: string };
+        setNotice(data.error ?? "That ticket could not be updated. Try again.");
+      }
+    } catch {
+      setNotice("Network hiccup — that ticket was not updated. Check the connection and tap again.");
     } finally {
+      await load();
       setPending(null);
     }
   };
 
   const confirmCashBill = async (billId: string) => {
+    if (pending) return;
     setPending(billId);
+    setNotice(null);
     try {
-      await fetch(`/api/bills/${billId}/confirm`, { method: "POST" });
-      await Promise.all([load(), loadBills()]);
+      const response = await fetch(`/api/bills/${billId}/confirm`, { method: "POST" });
+      if (response.status === 401) {
+        setExpired(true);
+        return;
+      }
+      if (!response.ok) {
+        const data = (await response.json().catch(() => ({}))) as { error?: string };
+        setNotice(data.error ?? "Cash could not be confirmed. Try again.");
+      }
+    } catch {
+      setNotice("Network hiccup — the bill was not updated. Try again.");
     } finally {
       setPending(null);
+      await Promise.all([load(), loadBills()]);
     }
   };
 
@@ -117,16 +179,28 @@ export function KitchenBoard({
     ) {
       return;
     }
+    if (pending) return;
     setPending(sessionId);
+    setNotice(null);
     try {
-      await fetch(`/api/sessions/${sessionId}/close`, {
+      const response = await fetch(`/api/sessions/${sessionId}/close`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ reason: "Closed by staff" }),
       });
-      await Promise.all([load(), loadBills()]);
+      if (response.status === 401) {
+        setExpired(true);
+        return;
+      }
+      if (!response.ok) {
+        const data = (await response.json().catch(() => ({}))) as { error?: string };
+        setNotice(data.error ?? "That table could not be closed. Try again.");
+      }
+    } catch {
+      setNotice("Network hiccup — the table was not closed. Try again.");
     } finally {
       setPending(null);
+      await Promise.all([load(), loadBills()]);
     }
   };
 
@@ -157,8 +231,10 @@ export function KitchenBoard({
 
           <div className="flex items-center gap-2">
             <span className="flex items-center gap-1.5 rounded-full border border-white/10 px-2.5 py-1.5 text-[10.5px] font-bold uppercase tracking-wide text-white/50">
-              <span className="h-1.5 w-1.5 animate-live rounded-full bg-good" />
-              Live · {count} open
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${stale ? "bg-bad" : "animate-live bg-good"}`}
+              />
+              {stale ? "Reconnecting" : "Live"} · {count} open
             </span>
             {oldest !== null && count > 0 ? (
               <span className="rounded-full border border-white/10 px-2.5 py-1.5 text-[10.5px] font-bold text-white/50">
@@ -182,6 +258,33 @@ export function KitchenBoard({
           </div>
         </div>
       </header>
+
+      {perInstance ? (
+        <div className="border-b border-amber-400/25 bg-amber-400/10 px-4 py-2.5 sm:px-6">
+          <p className="mx-auto max-w-6xl text-[11.5px] font-semibold leading-relaxed text-amber-200">
+            This deploy keeps the demo database inside each server instance, so tickets can
+            appear, vanish or fail to update between refreshes. Add a shared store —{" "}
+            <code className="font-bold">KV_REST_API_URL</code> and{" "}
+            <code className="font-bold">KV_REST_API_TOKEN</code> in Vercel — and redeploy to keep
+            the board and the guest&apos;s order link in sync.
+          </p>
+        </div>
+      ) : null}
+
+      {notice ? (
+        <div className="border-b border-bad/30 bg-bad/10 px-4 py-2.5 sm:px-6">
+          <div className="mx-auto flex max-w-6xl items-start justify-between gap-3">
+            <p className="text-[11.5px] font-semibold leading-relaxed text-red-200">{notice}</p>
+            <button
+              type="button"
+              onClick={() => setNotice(null)}
+              className="shrink-0 rounded-md border border-white/15 px-2 py-1 text-[10px] font-bold text-white/60 hover:text-white"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {expired ? (
         <div className="mx-auto max-w-md px-5 py-24 text-center">

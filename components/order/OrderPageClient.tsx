@@ -4,11 +4,12 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { OrderTracker } from "@/components/order/OrderTracker";
 import { NfcIcon } from "@/components/ui";
+import { readOrderSnapshot, saveOrderSnapshot } from "@/lib/clientSession";
 import type { OrderDetail } from "@/lib/types";
 
 type State =
   | { kind: "loading" }
-  | { kind: "ready"; order: OrderDetail }
+  | { kind: "ready"; order: OrderDetail; live: boolean }
   | { kind: "missing" };
 
 const RETRY_MS = 1500;
@@ -30,8 +31,13 @@ export function OrderPageClient({
   useEffect(() => {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
-    let attempts = 0;
 
+    // A copy saved on this phone renders immediately and survives a host that forgot the
+    // order between instances (serverless with no shared store configured).
+    const snapshot = readOrderSnapshot(slug, orderId);
+    if (snapshot) setState({ kind: "ready", order: snapshot, live: false });
+
+    let attempts = 0;
     const load = async () => {
       attempts += 1;
       try {
@@ -39,7 +45,8 @@ export function OrderPageClient({
         if (response.ok) {
           const data = (await response.json()) as { order: OrderDetail };
           if (cancelled) return;
-          setState({ kind: "ready", order: data.order });
+          saveOrderSnapshot(slug, data.order);
+          setState({ kind: "ready", order: data.order, live: true });
           return;
         }
         if (response.status !== 404) throw new Error("request failed");
@@ -48,6 +55,8 @@ export function OrderPageClient({
       }
 
       if (cancelled) return;
+      // The saved copy already renders; the tracker keeps retrying quietly behind it.
+      if (snapshot) return;
       if (attempts >= MAX_ATTEMPTS) {
         setState({ kind: "missing" });
         return;
@@ -60,7 +69,7 @@ export function OrderPageClient({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [orderId]);
+  }, [slug, orderId]);
 
   if (state.kind === "ready") {
     return (
@@ -69,6 +78,7 @@ export function OrderPageClient({
         restaurantName={restaurantName}
         phone={phone}
         initialOrder={state.order}
+        initialLive={state.live}
       />
     );
   }
@@ -108,6 +118,7 @@ export function OrderPageClient({
       <div className="bg-[#0e1014] px-5 pb-7 pt-6">
         <Link
           href={`/r/${slug}`}
+          replace
           className="text-[11px] font-bold uppercase tracking-[0.16em] text-white/45"
         >
           ← {restaurantName}
@@ -116,8 +127,8 @@ export function OrderPageClient({
           We can&apos;t find that order
         </h1>
         <p className="mt-1.5 max-w-[42ch] text-[12px] leading-relaxed text-white/45">
-          This prototype keeps orders in server memory, so a link stops working once the
-          server sleeps. Placing a fresh order always opens a working tracker.
+          An order link only works on the phone that placed it once the kitchen server has
+          cleared its memory. Your table&apos;s combined bill still has every order on it.
         </p>
       </div>
 
@@ -134,19 +145,29 @@ export function OrderPageClient({
           </p>
         </div>
 
-        <div className="mt-4 flex gap-2">
+        <div className="mt-4 flex flex-col gap-2">
           <Link
-            href={`/r/${slug}?table=T01`}
-            className="flex h-11 flex-1 items-center justify-center rounded-xl bg-brand text-[12.5px] font-extrabold text-white"
+            href={`/r/${slug}/bill`}
+            replace
+            className="flex h-11 items-center justify-center rounded-xl bg-brand text-[12.5px] font-extrabold text-white"
           >
-            Back to the menu
+            Open my table&apos;s bill
           </Link>
-          <a
-            href={`tel:${phone.replace(/\s/g, "")}`}
-            className="flex h-11 items-center justify-center rounded-xl border border-line bg-white px-4 text-[12px] font-bold text-ink-soft"
-          >
-            Call staff
-          </a>
+          <div className="flex gap-2">
+            <Link
+              href={`/r/${slug}`}
+              replace
+              className="flex h-11 flex-1 items-center justify-center rounded-xl border border-line bg-white text-[12.5px] font-bold text-ink-soft"
+            >
+              Back to the menu
+            </Link>
+            <a
+              href={`tel:${phone.replace(/\s/g, "")}`}
+              className="flex h-11 items-center justify-center rounded-xl border border-line bg-white px-4 text-[12px] font-bold text-ink-soft"
+            >
+              Call staff
+            </a>
+          </div>
         </div>
       </div>
     </div>

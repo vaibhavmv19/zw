@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { forgetOrder, rememberOrder } from "@/components/cart/CartProvider";
 import { CheckIcon, ClockIcon, NfcIcon } from "@/components/ui";
+import { saveOrderSnapshot } from "@/lib/clientSession";
 import { clock, inr, paymentLabel, STATUS_FLOW, STATUS_META } from "@/lib/format";
 import type { OrderDetail } from "@/lib/types";
 
@@ -12,14 +13,18 @@ export function OrderTracker({
   restaurantName,
   phone,
   initialOrder,
+  initialLive = true,
 }: {
   slug: string;
   restaurantName: string;
   phone: string;
   initialOrder: OrderDetail;
+  /** False when the first paint came from the copy saved on this phone. */
+  initialLive?: boolean;
 }) {
   const [order, setOrder] = useState<OrderDetail>(initialOrder);
   const [pulse, setPulse] = useState(false);
+  const [live, setLive] = useState(initialLive);
 
   useEffect(() => {
     rememberOrder(slug, initialOrder.id);
@@ -35,6 +40,8 @@ export function OrderTracker({
         if (!response.ok) throw new Error("not found");
         const data = (await response.json()) as { order: OrderDetail };
         if (cancelled) return;
+        setLive(true);
+        saveOrderSnapshot(slug, data.order);
         setOrder((previous) => {
           if (previous.status !== data.order.status) setPulse(true);
           return data.order;
@@ -51,7 +58,7 @@ export function OrderTracker({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [initialOrder.id]);
+  }, [initialOrder.id, slug]);
 
   useEffect(() => {
     if (!pulse) return;
@@ -71,7 +78,7 @@ export function OrderTracker({
   const reachedSet = new Set(order.statusHistory.map((event) => event.status));
 
   return (
-    <div className="min-h-dvh bg-canvas pb-8">
+    <div className="min-h-dvh bg-canvas pb-28">
       {/* status hero */}
       <div className="relative overflow-hidden bg-[#0e1014] px-5 pb-6 pt-5 text-white">
         <div
@@ -82,7 +89,8 @@ export function OrderTracker({
 
         <div className="relative flex items-center justify-between">
           <Link
-            href={`/r/${slug}`}
+            replace
+            href={`/r/${slug}?table=${order.tableCode}`}
             className="text-[11px] font-bold uppercase tracking-[0.16em] text-white/45"
           >
             ← {restaurantName}
@@ -118,6 +126,20 @@ export function OrderTracker({
           </div>
         ) : null}
       </div>
+
+      {!live ? (
+        <div className="px-4 pt-4">
+          <div className="rounded-xl border border-brand/25 bg-brand-soft px-3 py-2.5">
+            <p className="text-[11.5px] font-extrabold text-brand-700">
+              Saved copy on this phone
+            </p>
+            <p className="mt-0.5 text-[11px] leading-relaxed text-brand-700/80">
+              Showing the order you placed. Live kitchen updates resume as soon as the server
+              answers again.
+            </p>
+          </div>
+        </div>
+      ) : null}
 
       <div className="px-4 pt-4">
         {/* timeline */}
@@ -255,31 +277,14 @@ export function OrderTracker({
           </div>
         ) : null}
 
-        <div className="mt-4 flex flex-col gap-2">
+        <div className="mt-4">
           <Link
-            href={`/r/${slug}/bill`}
-            className="flex h-12 items-center justify-between rounded-xl bg-brand px-4 text-white shadow-[0_10px_24px_-14px_rgba(252,128,25,0.95)]"
+            replace
+            href={`/r/${slug}?table=${order.tableCode}`}
+            className="flex h-11 w-full items-center justify-center rounded-xl border border-line bg-white text-[12.5px] font-bold text-ink-soft"
           >
-            <span className="text-[13px] font-extrabold uppercase tracking-wide">
-              Request the bill
-            </span>
-            <span className="text-[10.5px] font-bold text-white/80">All orders · one bill</span>
+            Order something else
           </Link>
-          <div className="flex gap-2">
-            <Link
-              href={`/r/${slug}?table=${order.tableCode}`}
-              className="flex h-11 flex-1 items-center justify-center rounded-xl border border-line bg-white text-[12.5px] font-bold text-ink-soft"
-            >
-              Order something else
-            </Link>
-            <a
-              href={`tel:${phone.replace(/\s/g, "")}`}
-              className="flex h-11 items-center gap-1.5 rounded-xl border border-line bg-white px-4 text-[12px] font-bold text-ink-soft"
-            >
-              <ClockIcon className="h-4 w-4" />
-              Call staff
-            </a>
-          </div>
         </div>
 
         {!active && order.status === "served" ? (
@@ -287,6 +292,31 @@ export function OrderTracker({
             Served. Ask for the bill whenever you&apos;re ready.
           </p>
         ) : null}
+      </div>
+
+      {/* one thumb-reachable action bar for the whole table */}
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-white/95 backdrop-blur">
+        <div className="mx-auto flex w-full max-w-[520px] items-center gap-2 px-4 py-3">
+          <Link
+            replace
+            href={`/r/${slug}/bill`}
+            className="flex h-12 flex-1 items-center justify-between rounded-xl bg-brand px-4 text-white shadow-[0_10px_24px_-14px_rgba(252,128,25,0.95)]"
+          >
+            <span className="text-[13px] font-extrabold uppercase tracking-wide">
+              Request the bill
+            </span>
+            <span className="text-[10.5px] font-bold text-white/80">
+              Table {order.tableCode} · one bill
+            </span>
+          </Link>
+          <a
+            href={`tel:${phone.replace(/\s/g, "")}`}
+            aria-label="Call the restaurant"
+            className="grid h-12 w-12 shrink-0 place-items-center rounded-xl border border-line bg-white text-[10.5px] font-extrabold uppercase tracking-wide text-ink-soft"
+          >
+            Call
+          </a>
+        </div>
       </div>
     </div>
   );

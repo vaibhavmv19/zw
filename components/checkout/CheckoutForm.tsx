@@ -6,7 +6,11 @@ import { useEffect, useState } from "react";
 import { rememberOrder, useCart } from "@/components/cart/CartProvider";
 import { CheckIcon, ChevronLeftIcon, NfcIcon } from "@/components/ui";
 import { computeBill, inr } from "@/lib/format";
-import { readSessionToken, storeSessionToken } from "@/lib/clientSession";
+import {
+  readSessionToken,
+  saveOrderSnapshot,
+  storeSessionToken,
+} from "@/lib/clientSession";
 import type { OrderDetail } from "@/lib/types";
 
 export function CheckoutForm({
@@ -115,6 +119,9 @@ export function CheckoutForm({
 
       clear();
       rememberOrder(slug, data.order.id);
+      // Save the copy before leaving, so the tracker still renders if the next instance
+      // has not seen this order yet.
+      saveOrderSnapshot(slug, data.order);
       router.replace(`/r/${slug}/order/${data.order.id}`);
     } catch (cause) {
       setPlacing(false);
@@ -136,7 +143,9 @@ export function CheckoutForm({
       <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-line bg-white/95 px-3 py-3 backdrop-blur">
         <button
           type="button"
-          onClick={() => router.back()}
+          onClick={() =>
+            router.replace(`/r/${slug}/cart${tableCode ? `?table=${tableCode}` : ""}`)
+          }
           aria-label="Go back to cart"
           className="grid h-9 w-9 place-items-center rounded-full bg-canvas text-ink"
         >
@@ -302,8 +311,13 @@ export function CheckoutForm({
               disabled={placing}
               className="flex h-12 w-full items-center justify-between rounded-xl bg-brand px-4 text-white shadow-[0_10px_24px_-12px_rgba(252,128,25,0.95)] transition active:scale-[0.99] disabled:opacity-70"
             >
-              <span className="text-[13px] font-extrabold uppercase tracking-wide">
-                Send to the kitchen
+              <span className="flex flex-col text-left leading-tight">
+                <span className="text-[14px] font-extrabold uppercase tracking-wide">
+                  {placing ? "Placing order…" : "Order Now"}
+                </span>
+                <span className="text-[10px] font-bold uppercase tracking-wide text-white/75">
+                  Added to your table&apos;s bill
+                </span>
               </span>
               <span className="text-[14px] font-extrabold tabular-nums">{inr(bill.total)}</span>
             </button>
@@ -315,7 +329,7 @@ export function CheckoutForm({
         <div className="fixed inset-0 z-50 grid place-items-center bg-ink/80 px-8 backdrop-blur-sm">
           <div className="w-full max-w-[300px] text-center text-white">
             <div className="mx-auto h-12 w-12 animate-spin rounded-full border-[3px] border-white/20 border-t-brand" />
-            <p className="mt-5 text-[15px] font-extrabold">Sending to the kitchen</p>
+            <p className="mt-5 text-[15px] font-extrabold">Placing your order</p>
             <p className="mt-1.5 text-[12px] text-white/55">
               Table {tableCode ?? "—"} · this order joins your table&apos;s bill
             </p>

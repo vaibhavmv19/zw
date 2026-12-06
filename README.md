@@ -114,6 +114,20 @@ orders, order_items, payment_attempts) with RLS policies and realtime publicatio
 ready to apply when you create a project. To switch, replace `lib/db.ts` reads/writes with
 `@supabase/supabase-js` calls and move the staff gate to Supabase Auth + `memberships`.
 
+## Per-table addresses and the phone back button
+
+- Every table already has a permanent tag URL (`/r/<slug>/t/<code>`). The app also serves a
+table from its own hostname: a host whose first label is a table (`table01`, `t1`, `01`,
+`table-3`) opens that table's entry page, so each table can have its own address and behave
+like its own site. Point a wildcard domain at the deployment (`*.zawdx.in` → Vercel) and
+`table01.zawdx.in` opens table T01. Set `ZAWDX_TABLE_SLUG` if the restaurant slug is not
+`spice-route`.
+  A `*.vercel.app` subdomain cannot be assigned — `vercel.app` belongs to Vercel — so
+  `table01.vercel.app` is not a hostname this project can claim.
+- Guest navigation uses `router.replace`, so menu → cart → checkout → order keeps a single
+  history entry: on a phone the back button leaves the site instead of walking back through
+  the screens already visited.
+
 ## Prototype caveats
 
 - UPI is **simulated**: no gateway, no money moves, the UI labels it as such, and no receipt
@@ -126,5 +140,9 @@ ready to apply when you create a project. To switch, replace `lib/db.ts` reads/w
 - Live updates use polling, not websockets.
 - The store is per-process memory, so on a serverless host (Vercel) orders live only in the warm
   API function: links survive while it stays warm and are lost on a cold start. The order page
-  therefore loads the order via `/api/orders/<id>` in the browser, never during server render.
+  therefore loads the order via `/api/orders/<id>` in the browser, never during server render,
+  and it also keeps a copy on the guest's phone. When the API no longer knows the order the
+  tracker still renders that saved copy and labels it `Saved copy on this phone`. That keeps
+  the link useful; it is not a substitute for the shared store above, which is what makes the
+  kitchen see the same order.
 - Menu photography is illustrative.
