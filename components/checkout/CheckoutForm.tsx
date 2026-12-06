@@ -6,7 +6,8 @@ import { useEffect, useState } from "react";
 import { rememberOrder, useCart } from "@/components/cart/CartProvider";
 import { CheckIcon, ChevronLeftIcon, NfcIcon } from "@/components/ui";
 import { computeBill, inr } from "@/lib/format";
-import type { OrderDetail, PaymentMethod } from "@/lib/types";
+import { readSessionToken, storeSessionToken } from "@/lib/clientSession";
+import type { OrderDetail } from "@/lib/types";
 
 export function CheckoutForm({
   slug,
@@ -26,8 +27,8 @@ export function CheckoutForm({
   const [guestName, setGuestName] = useState("");
   const [guestPhone, setGuestPhone] = useState("");
   const [notes, setNotes] = useState("");
-  const [method, setMethod] = useState<PaymentMethod>("upi");
-  const [phase, setPhase] = useState<"idle" | "verifying" | "placing">("idle");
+  const [token, setToken] = useState<string | null>(null);
+  const [placing, setPlacing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -35,34 +36,63 @@ export function CheckoutForm({
     setGuestPhone(window.localStorage.getItem("zawdx_guest_phone") ?? "");
   }, []);
 
-  const busy = phase !== "idle";
+  // The tab keeps the token it was given at the tag. Without one (for example a direct link
+  // to checkout) we ask the server to join the table's current session.
+  useEffect(() => {
+    const stored = readSessionToken(slug);
+    if (stored) {
+      setToken(stored);
+      return;
+    }
+    if (!tableCode) return;
+
+    let cancelled = false;
+    const join = async () => {
+      try {
+        const response = await fetch("/api/table-session", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ slug, code: tableCode }),
+        });
+        if (!response.ok) return;
+        const data = (await response.json()) as { session?: { token?: string } };
+        if (!data.session?.token || cancelled) return;
+        storeSessionToken(slug, data.session.token);
+        setToken(data.session.token);
+      } catch {
+        /* the place button explains a missing session */
+      }
+    };
+    join();
+    return () => {
+      cancelled = true;
+    };
+  }, [slug, tableCode]);
 
   const placeOrder = async () => {
     if (!tableCode) {
       setError("Scan the tag on your table to attach an order to it.");
       return;
     }
+    if (!token) {
+      setError("This tab has no table session. Scan the tag on your table again.");
+      return;
+    }
     if (!lines.length) return;
 
     setError(null);
+    setPlacing(true);
 
     try {
-      if (method === "upi") {
-        setPhase("verifying");
-        await new Promise((resolve) => setTimeout(resolve, 900));
-      }
-      setPhase("placing");
-
       const response = await fetch("/api/orders", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           slug,
-          tableCode,
+          sessionToken: token,
           guestName,
           guestPhone,
           notes,
-          paymentMethod: method,
           items: lines.map((line) => ({
             menuItemId: line.item.id,
             qty: line.qty,
@@ -87,7 +117,7 @@ export function CheckoutForm({
       rememberOrder(slug, data.order.id);
       router.replace(`/r/${slug}/order/${data.order.id}`);
     } catch (cause) {
-      setPhase("idle");
+      setPlacing(false);
       setError(cause instanceof Error ? cause.message : "Something went wrong");
     }
   };
@@ -131,7 +161,6 @@ export function CheckoutForm({
         </div>
       ) : (
         <div className="space-y-3 px-4 py-4">
-          {/* table */}
           {tableCode ? (
             <div className="flex items-center gap-3 rounded-2xl border border-brand/25 bg-brand-soft px-4 py-3">
               <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand text-white">
@@ -162,7 +191,6 @@ export function CheckoutForm({
             </div>
           )}
 
-          {/* summary */}
           <div className="card p-4">
             <p className="text-[11px] font-extrabold uppercase tracking-[0.1em] text-muted">
               Order summary
@@ -201,7 +229,6 @@ export function CheckoutForm({
             </Link>
           </div>
 
-          {/* guest details */}
           <div className="card p-4">
             <p className="text-[11px] font-extrabold uppercase tracking-[0.1em] text-muted">
               Your details
@@ -217,7 +244,7 @@ export function CheckoutForm({
                 value={guestPhone}
                 onChange={(event) => setGuestPhone(event.target.value)}
                 inputMode="tel"
-                placeholder="Phone for the bill (optional)"
+                placeholder="Phone (optional)"
                 className="w-full rounded-xl bg-canvas px-3 py-2.5 text-[13px] text-ink outline-none ring-1 ring-line placeholder:text-muted focus:ring-brand/40"
               />
               <textarea
@@ -230,36 +257,17 @@ export function CheckoutForm({
             </div>
           </div>
 
-          {/* payment */}
-          <div className="card p-4">
-            <p className="text-[11px] font-extrabold uppercase tracking-[0.1em] text-muted">
-              Payment
-            </p>
-            <div className="mt-3 space-y-2">
-              <PaymentOption
-                active={method === "upi"}
-                onSelect={() => setMethod("upi")}
-                title="UPI"
-                subtitle="Google Pay · PhonePe · Paytm"
-                badge="Simulated"
-              />
-              <PaymentOption
-                active={method === "cash"}
-                onSelect={() => setMethod("cash")}
-                title="Cash at table"
-                subtitle="Settle with the server after your meal"
-              />
-            </div>
-            <p className="mt-2.5 text-[10.5px] leading-relaxed text-muted">
-              Online payments are a prototype simulation — no money moves. Cash orders are
-              marked paid when the table is closed.
+          <div className="rounded-2xl border border-brand/25 bg-brand-soft px-4 py-3.5">
+            <p className="text-[12.5px] font-extrabold text-brand-700">One bill at the end</p>
+            <p className="mt-1 text-[11.5px] leading-relaxed text-brand-700/80">
+              Nothing is charged now. Keep ordering — this table&apos;s bill collects every
+              order, and you pay once you ask for it. UPI is simulated in this prototype.
             </p>
           </div>
 
-          {/* bill */}
           <div className="card p-4">
             <p className="text-[11px] font-extrabold uppercase tracking-[0.1em] text-muted">
-              Bill details
+              This order
             </p>
             <dl className="mt-3 space-y-2 text-[12.5px]">
               <div className="flex justify-between text-ink-soft">
@@ -271,7 +279,7 @@ export function CheckoutForm({
                 <dd className="font-semibold tabular-nums">{inr(bill.tax)}</dd>
               </div>
               <div className="flex justify-between border-t border-dashed border-line pt-2.5 text-[13.5px] font-extrabold text-ink">
-                <dt>To pay</dt>
+                <dt>Added to your bill</dt>
                 <dd className="tabular-nums">{inr(bill.total)}</dd>
               </div>
             </dl>
@@ -291,11 +299,11 @@ export function CheckoutForm({
             <button
               type="button"
               onClick={placeOrder}
-              disabled={busy}
+              disabled={placing}
               className="flex h-12 w-full items-center justify-between rounded-xl bg-brand px-4 text-white shadow-[0_10px_24px_-12px_rgba(252,128,25,0.95)] transition active:scale-[0.99] disabled:opacity-70"
             >
               <span className="text-[13px] font-extrabold uppercase tracking-wide">
-                {method === "upi" ? "Pay & place order" : "Place order"}
+                Send to the kitchen
               </span>
               <span className="text-[14px] font-extrabold tabular-nums">{inr(bill.total)}</span>
             </button>
@@ -303,64 +311,17 @@ export function CheckoutForm({
         </div>
       ) : null}
 
-      {busy ? (
+      {placing ? (
         <div className="fixed inset-0 z-50 grid place-items-center bg-ink/80 px-8 backdrop-blur-sm">
           <div className="w-full max-w-[300px] text-center text-white">
             <div className="mx-auto h-12 w-12 animate-spin rounded-full border-[3px] border-white/20 border-t-brand" />
-            <p className="mt-5 text-[15px] font-extrabold">
-              {phase === "verifying" ? "Confirming UPI payment" : "Sending to the kitchen"}
-            </p>
+            <p className="mt-5 text-[15px] font-extrabold">Sending to the kitchen</p>
             <p className="mt-1.5 text-[12px] text-white/55">
-              {phase === "verifying"
-                ? "Simulated gateway · no real money moves"
-                : `Table ${tableCode ?? "—"} · please keep this open`}
+              Table {tableCode ?? "—"} · this order joins your table&apos;s bill
             </p>
           </div>
         </div>
       ) : null}
     </div>
-  );
-}
-
-function PaymentOption({
-  active,
-  onSelect,
-  title,
-  subtitle,
-  badge,
-}: {
-  active: boolean;
-  onSelect: () => void;
-  title: string;
-  subtitle: string;
-  badge?: string;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onSelect}
-      className={`flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition ${
-        active ? "border-brand/60 bg-brand-soft" : "border-line bg-white"
-      }`}
-    >
-      <span
-        className={`grid h-4 w-4 shrink-0 place-items-center rounded-full border-2 ${
-          active ? "border-brand" : "border-line"
-        }`}
-      >
-        {active ? <span className="h-2 w-2 rounded-full bg-brand" /> : null}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-1.5">
-          <span className="text-[13px] font-bold text-ink">{title}</span>
-          {badge ? (
-            <span className="rounded bg-ink px-1.5 py-[1px] text-[9px] font-bold uppercase tracking-wide text-white">
-              {badge}
-            </span>
-          ) : null}
-        </span>
-        <span className="block text-[11px] text-muted">{subtitle}</span>
-      </span>
-    </button>
   );
 }

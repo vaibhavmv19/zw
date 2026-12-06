@@ -242,7 +242,7 @@ export function OrderTracker({
             </p>
           </div>
           <span className="rounded-full border border-line px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-muted">
-            {order.payment?.simulated ? "Simulated" : "On delivery"}
+            {order.payment?.simulated ? "Simulated" : "On the bill"}
           </span>
         </div>
 
@@ -255,25 +255,36 @@ export function OrderTracker({
           </div>
         ) : null}
 
-        <div className="mt-4 flex gap-2">
+        <div className="mt-4 flex flex-col gap-2">
           <Link
-            href={`/r/${slug}?table=${order.tableCode}`}
-            className="flex h-11 flex-1 items-center justify-center rounded-xl bg-brand text-[12.5px] font-extrabold text-white"
+            href={`/r/${slug}/bill`}
+            className="flex h-12 items-center justify-between rounded-xl bg-brand px-4 text-white shadow-[0_10px_24px_-14px_rgba(252,128,25,0.95)]"
           >
-            Order something else
+            <span className="text-[13px] font-extrabold uppercase tracking-wide">
+              Request the bill
+            </span>
+            <span className="text-[10.5px] font-bold text-white/80">All orders · one bill</span>
           </Link>
-          <a
-            href={`tel:${phone.replace(/\s/g, "")}`}
-            className="flex h-11 items-center gap-1.5 rounded-xl border border-line bg-white px-4 text-[12px] font-bold text-ink-soft"
-          >
-            <ClockIcon className="h-4 w-4" />
-            Call staff
-          </a>
+          <div className="flex gap-2">
+            <Link
+              href={`/r/${slug}?table=${order.tableCode}`}
+              className="flex h-11 flex-1 items-center justify-center rounded-xl border border-line bg-white text-[12.5px] font-bold text-ink-soft"
+            >
+              Order something else
+            </Link>
+            <a
+              href={`tel:${phone.replace(/\s/g, "")}`}
+              className="flex h-11 items-center gap-1.5 rounded-xl border border-line bg-white px-4 text-[12px] font-bold text-ink-soft"
+            >
+              <ClockIcon className="h-4 w-4" />
+              Call staff
+            </a>
+          </div>
         </div>
 
         {!active && order.status === "served" ? (
           <p className="mt-4 text-center text-[11.5px] font-semibold text-good">
-            Order closed. Thank you for dining with us.
+            Served. Ask for the bill whenever you&apos;re ready.
           </p>
         ) : null}
       </div>

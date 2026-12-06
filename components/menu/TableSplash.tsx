@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CheckIcon, NfcIcon } from "@/components/ui";
+import { storeSessionToken } from "@/lib/clientSession";
 
 export function TableSplash({
   slug,
@@ -33,6 +34,9 @@ export function TableSplash({
           body: JSON.stringify({ slug, code }),
         });
         if (!response.ok) throw new Error("tag rejected");
+        const data = (await response.json()) as { session?: { token?: string } };
+        if (!data.session?.token) throw new Error("no session token");
+        storeSessionToken(slug, data.session.token);
         if (!alive) return;
         setPhase("ready");
         setProgress(100);

@@ -12,9 +12,15 @@ export function inr(value: number): string {
   return inrFormatter.format(Math.round(value));
 }
 
-export function computeBill(subtotal: number) {
-  const tax = Math.round(subtotal * TAX_RATE);
-  return { subtotal: Math.round(subtotal), tax, total: Math.round(subtotal) + tax };
+export function computeBill(
+  subtotal: number,
+  taxRate: number = TAX_RATE,
+  serviceChargeRate = 0,
+) {
+  const base = Math.round(subtotal);
+  const tax = Math.round(base * taxRate);
+  const serviceCharge = Math.round(base * serviceChargeRate);
+  return { subtotal: base, tax, serviceCharge, total: base + tax + serviceCharge };
 }
 
 export function clock(iso: string): string {
@@ -82,11 +88,12 @@ export const STATUS_META: Record<
   },
 };
 
-export function paymentLabel(method: PaymentMethod, status: string): string {
-  if (method === "cash") {
-    return status === "paid" ? "Cash · paid" : "Cash at table";
-  }
-  return status === "paid" ? "UPI · paid" : "UPI · pending";
+export function paymentLabel(method: PaymentMethod | null, status: string): string {
+  if (status === "paid" && method === "cash") return "Cash · paid";
+  if (status === "paid" && method === "upi") return "UPI · paid";
+  if (!method) return "Bill open · pay at the end";
+  if (method === "cash") return "Cash · awaiting bill";
+  return "UPI · awaiting bill";
 }
 
 export function isOpenNow(opensAt: string, closesAt: string): boolean {

@@ -38,11 +38,10 @@ export async function POST(request: Request) {
   const payload = body as Record<string, unknown>;
   const result = await createOrder({
     slug: String(payload.slug ?? ""),
-    tableCode: String(payload.tableCode ?? ""),
+    sessionToken: String(payload.sessionToken ?? ""),
     guestName: typeof payload.guestName === "string" ? payload.guestName : "",
     guestPhone: typeof payload.guestPhone === "string" ? payload.guestPhone : "",
     notes: typeof payload.notes === "string" ? payload.notes : "",
-    paymentMethod: payload.paymentMethod === "cash" ? "cash" : "upi",
     items: Array.isArray(payload.items)
       ? (payload.items as Record<string, unknown>[]).map((line) => ({
           menuItemId: String(line.menuItemId ?? ""),

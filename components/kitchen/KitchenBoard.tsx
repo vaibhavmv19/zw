@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ChefIcon, ClockIcon, NfcIcon } from "@/components/ui";
-import { clock, minutesSince, paymentLabel, STATUS_META } from "@/lib/format";
+import { clock, inr, minutesSince, paymentLabel, STATUS_META } from "@/lib/format";
+import type { StaffBillView } from "@/lib/billing";
 import type { OrderDetail, OrderStatus } from "@/lib/types";
 
 const COLUMNS: { status: OrderStatus[]; title: string; hint: string }[] = [
@@ -29,6 +30,7 @@ export function KitchenBoard({
 }) {
   const router = useRouter();
   const [orders, setOrders] = useState<OrderDetail[]>([]);
+  const [bills, setBills] = useState<StaffBillView[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [expired, setExpired] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
@@ -56,11 +58,29 @@ export function KitchenBoard({
     }
   }, [slug]);
 
+  const loadBills = useCallback(async () => {
+    try {
+      const response = await fetch(`/api/bills?slug=${encodeURIComponent(slug)}&view=staff`, {
+        cache: "no-store",
+      });
+      if (!response.ok) return;
+      const data = (await response.json()) as { bills: StaffBillView[] };
+      setBills(data.bills);
+    } catch {
+      /* transient network hiccup */
+    }
+  }, [slug]);
+
   useEffect(() => {
     load();
+    loadBills();
     const timer = setInterval(load, 2000);
-    return () => clearInterval(timer);
-  }, [load]);
+    const billTimer = setInterval(loadBills, 4000);
+    return () => {
+      clearInterval(timer);
+      clearInterval(billTimer);
+    };
+  }, [load, loadBills]);
 
   const act = async (order: OrderDetail, action: string) => {
     setPending(order.id);
@@ -75,6 +95,36 @@ export function KitchenBoard({
         return;
       }
       await load();
+    } finally {
+      setPending(null);
+    }
+  };
+
+  const confirmCashBill = async (billId: string) => {
+    setPending(billId);
+    try {
+      await fetch(`/api/bills/${billId}/confirm`, { method: "POST" });
+      await Promise.all([load(), loadBills()]);
+    } finally {
+      setPending(null);
+    }
+  };
+
+  const closeTable = async (sessionId: string) => {
+    if (
+      typeof window !== "undefined" &&
+      !window.confirm("Close this table? Any unpaid bill is voided and a fresh session opens.")
+    ) {
+      return;
+    }
+    setPending(sessionId);
+    try {
+      await fetch(`/api/sessions/${sessionId}/close`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: "Closed by staff" }),
+      });
+      await Promise.all([load(), loadBills()]);
     } finally {
       setPending(null);
     }
@@ -149,6 +199,74 @@ export function KitchenBoard({
         </div>
       ) : (
         <div className="mx-auto max-w-6xl px-4 py-5 sm:px-6">
+          {bills.length > 0 ? (
+            <section className="mb-4 rounded-2xl bg-white/[0.03] p-3">
+              <div className="flex items-baseline justify-between px-1 pb-2.5">
+                <h2 className="text-[12px] font-extrabold uppercase tracking-[0.1em] text-white/60">
+                  Bills & tables
+                </h2>
+                <span className="text-[11px] font-bold text-white/35">
+                  {bills.filter((row) => row.bill.status === "awaiting_cash").length} cash ·{" "}
+                  {bills.length} open
+                </span>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {bills.map(({ bill, sessionId, tableCode }) => (
+                  <article
+                    key={bill.id}
+                    className={`rounded-xl border bg-[#15171d] p-3 ${
+                      bill.status === "awaiting_cash" ? "border-brand/40" : "border-white/10"
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-[13px] font-extrabold leading-none">
+                          {tableCode} · {bill.code}
+                        </p>
+                        <p className="mt-1 text-[10.5px] font-semibold text-white/40">
+                          {bill.orderIds.length} orders ·{" "}
+                          {bill.lines.reduce((sum, line) => sum + line.qty, 0)} items
+                        </p>
+                      </div>
+                      <span
+                        className={`rounded-md px-1.5 py-1 text-[10px] font-bold ${
+                          bill.status === "awaiting_cash"
+                            ? "bg-brand/15 text-brand"
+                            : "bg-white/10 text-white/55"
+                        }`}
+                      >
+                        {bill.status === "awaiting_cash" ? "Cash" : "Open"}
+                      </span>
+                    </div>
+                    <p className="mt-2 text-[15px] font-extrabold tabular-nums">
+                      {inr(bill.total)}
+                    </p>
+                    <div className="mt-2 flex gap-1.5">
+                      {bill.status === "awaiting_cash" ? (
+                        <button
+                          type="button"
+                          onClick={() => confirmCashBill(bill.id)}
+                          disabled={pending === bill.id}
+                          className="h-9 flex-1 rounded-lg bg-brand text-[11px] font-extrabold uppercase tracking-wide text-white transition active:scale-[0.98] disabled:opacity-50"
+                        >
+                          {pending === bill.id ? "…" : "Confirm cash"}
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        onClick={() => closeTable(sessionId)}
+                        disabled={pending === sessionId}
+                        className="h-9 rounded-lg border border-white/10 px-2.5 text-[10.5px] font-bold text-white/45 hover:text-white disabled:opacity-50"
+                      >
+                        Close table
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </section>
+          ) : null}
+
           <div className="grid gap-4 lg:grid-cols-3">
             {COLUMNS.map((column) => {
               const columnOrders = orders.filter((order) => column.status.includes(order.status));

@@ -3,7 +3,7 @@ import path from "node:path";
 import { seedDb } from "./seed";
 import type { Db } from "./types";
 
-const FILE = path.join(process.cwd(), "data", "zawdx.json");
+const FILE = process.env.ZAWDX_DB_FILE ?? path.join(process.cwd(), "data", "zawdx.json");
 
 /**
  * Optional shared store (Vercel KV / Upstash Redis REST).
@@ -27,6 +27,38 @@ function isDb(value: unknown): value is Db {
   return Boolean(candidate && Array.isArray(candidate.restaurants) && candidate.restaurants.length);
 }
 
+/**
+ * Keep stores written by an older build readable: fill in collections and fields that
+ * sessions and bills introduced, instead of throwing on a missing array.
+ */
+function normalize(state: Db): Db {
+  state.tableSessions ??= [];
+  state.bills ??= [];
+  state.paymentAttempts ??= [];
+  state.auditLogs ??= [];
+
+  for (const restaurant of state.restaurants) {
+    restaurant.taxRate ??= 0.05;
+    restaurant.serviceChargeRate ??= 0;
+  }
+
+  for (const session of state.tableSessions) {
+    session.invalidatedAt ??= session.status === "closed" ? (session.closedAt ?? null) : null;
+  }
+
+  for (const order of state.orders) {
+    if (typeof order.sessionId !== "string") order.sessionId = "";
+    if (!order.billId) order.billId = null;
+    if (!order.paymentMethod) order.paymentMethod = null;
+  }
+
+  state.paymentAttempts = state.paymentAttempts.filter(
+    (attempt) => typeof attempt.billId === "string",
+  );
+
+  return state;
+}
+
 function load(): Db {
   if (globalStore.__zawdxDb) return globalStore.__zawdxDb;
 
@@ -34,7 +66,7 @@ function load(): Db {
   try {
     const raw = fs.readFileSync(FILE, "utf8");
     const parsed = JSON.parse(raw) as Db;
-    db = isDb(parsed) ? parsed : seedDb();
+    db = isDb(parsed) ? normalize(parsed) : seedDb();
   } catch {
     db = seedDb();
   }
@@ -87,7 +119,7 @@ export async function syncDb(): Promise<void> {
   try {
     const remote = await readRemote();
     if (remote) {
-      globalStore.__zawdxDb = remote;
+      globalStore.__zawdxDb = normalize(remote);
       return;
     }
     await writeRemote(load());

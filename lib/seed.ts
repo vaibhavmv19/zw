@@ -31,6 +31,8 @@ export function seedDb(): Db {
         opensAt: "11:00",
         closesAt: "23:30",
         staffPin: "2468",
+        taxRate: 0.05,
+        serviceChargeRate: 0,
       },
     ],
     memberships: [
@@ -220,8 +222,11 @@ export function seedDb(): Db {
         serves: "300 ml",
       },
     ],
+    tableSessions: [],
     orders: [],
     orderItems: [],
+    bills: [],
     paymentAttempts: [],
+    auditLogs: [],
   };
 }

@@ -1,5 +1,12 @@
 import { db, mutate, newId } from "./db";
 import { computeBill } from "./format";
+import {
+  isSessionExpired,
+  lookupSession,
+  nowIso,
+  SESSION_ERRORS,
+  touchSession,
+} from "./sessions";
 import type {
   DiningTable,
   MenuItem,
@@ -7,7 +14,6 @@ import type {
   OrderDetail,
   OrderItem,
   OrderStatus,
-  PaymentMethod,
   Restaurant,
 } from "./types";
 
@@ -41,10 +47,14 @@ export function orderDetail(id: string): OrderDetail | null {
   const state = db();
   const order = state.orders.find((o) => o.id === id);
   if (!order) return null;
+  const bill = order.billId ? state.bills.find((b) => b.id === order.billId) : undefined;
+  const payment = bill
+    ? (state.paymentAttempts.filter((p) => p.billId === bill.id).at(-1) ?? null)
+    : null;
   return {
     ...order,
     items: state.orderItems.filter((i) => i.orderId === id),
-    payment: state.paymentAttempts.filter((p) => p.orderId === id).at(-1) ?? null,
+    payment,
   };
 }
 
@@ -71,11 +81,11 @@ export function recentOrders(restaurantId: string, limit = 30): OrderDetail[] {
 
 export interface CreateOrderInput {
   slug: string;
-  tableCode: string;
+  /** Temporary token from the table tag. The server derives the table from it. */
+  sessionToken: string;
   guestName?: string;
   guestPhone?: string;
   notes?: string;
-  paymentMethod: PaymentMethod;
   items: { menuItemId: string; qty: number; notes?: string }[];
 }
 
@@ -83,13 +93,21 @@ export type CreateOrderResult =
   | { ok: true; order: OrderDetail }
   | { ok: false; error: string; status: number };
 
+/**
+ * Place one order into the table's active session. No payment happens here: every order on
+ * the session accumulates into the combined bill the guest requests at the end.
+ */
 export async function createOrder(input: CreateOrderInput): Promise<CreateOrderResult> {
   const restaurant = getRestaurant(input.slug);
   if (!restaurant) return { ok: false, error: "Restaurant not found", status: 404 };
 
-  const table = findTable(restaurant.id, input.tableCode ?? "");
-  if (!table) {
-    return { ok: false, error: "That table tag is not recognised", status: 400 };
+  const lookup = lookupSession(db(), input.sessionToken ?? "");
+  if (!lookup.ok) {
+    return { ok: false, error: SESSION_ERRORS[lookup.reason], status: 409 };
+  }
+  const session = lookup.session;
+  if (session.restaurantId !== restaurant.id) {
+    return { ok: false, error: SESSION_ERRORS.closed, status: 409 };
   }
 
   const requested = (input.items ?? []).filter((line) => Number(line.qty) > 0);
@@ -111,20 +129,38 @@ export async function createOrder(input: CreateOrderInput): Promise<CreateOrderR
   }
 
   const subtotal = priced.reduce((sum, line) => sum + line.item.price * line.qty, 0);
-  const bill = computeBill(subtotal);
-  const now = new Date().toISOString();
-  const paymentMethod: PaymentMethod = input.paymentMethod === "cash" ? "cash" : "upi";
+  const bill = computeBill(subtotal, restaurant.taxRate, restaurant.serviceChargeRate);
   const orderId = newId("ord");
 
-  const created = await mutate((state) => {
+  const outcome = await mutate((): CreateOrderResult => {
+    const live = state.tableSessions.find((row) => row.id === session.id);
+    // Re-check inside the mutation: a payment may have closed this session moments ago.
+    if (!live || live.status !== "open" || isSessionExpired(live)) {
+      return { ok: false, error: SESSION_ERRORS.closed, status: 409 };
+    }
+
+    const existingBill = state.bills.find((row) => row.sessionId === live.id);
+    if (existingBill && existingBill.status !== "open") {
+      return {
+        ok: false,
+        error: "This bill is being settled. Ask staff if you need to add something.",
+        status: 409,
+      };
+    }
+
+    const at = nowIso();
+    const table = state.diningTables.find((row) => row.id === live.tableId);
     const sequence = 1000 + state.orders.length + 1;
+
     const order: Order = {
       id: orderId,
       code: `#${sequence}`,
       restaurantId: restaurant.id,
-      tableId: table.id,
-      tableCode: table.code,
-      tableLabel: table.zone,
+      sessionId: live.id,
+      billId: null,
+      tableId: live.tableId,
+      tableCode: live.tableCode,
+      tableLabel: table?.zone ?? live.tableLabel,
       guestName: (input.guestName ?? "").trim().slice(0, 60),
       guestPhone: (input.guestPhone ?? "").trim().slice(0, 20),
       notes: (input.notes ?? "").trim().slice(0, 240),
@@ -132,11 +168,11 @@ export async function createOrder(input: CreateOrderInput): Promise<CreateOrderR
       subtotal: bill.subtotal,
       tax: bill.tax,
       total: bill.total,
-      paymentMethod,
-      paymentStatus: paymentMethod === "upi" ? "paid" : "pending",
-      createdAt: now,
-      updatedAt: now,
-      statusHistory: [{ status: "received", at: now }],
+      paymentMethod: null,
+      paymentStatus: "pending",
+      createdAt: at,
+      updatedAt: at,
+      statusHistory: [{ status: "received", at }],
     };
 
     state.orders.push(order);
@@ -154,24 +190,12 @@ export async function createOrder(input: CreateOrderInput): Promise<CreateOrderR
       state.orderItems.push(orderItem);
     }
 
-    state.paymentAttempts.push({
-      id: newId("pay"),
-      orderId,
-      method: paymentMethod,
-      provider: paymentMethod === "upi" ? "UPI (simulated)" : "Cash at table",
-      status: paymentMethod === "upi" ? "succeeded" : "pending",
-      reference:
-        paymentMethod === "upi"
-          ? `SIMUPI${Math.random().toString().slice(2, 8)}`
-          : null,
-      simulated: true,
-      at: now,
-    });
-
-    return order;
+    touchSession(live, at);
+    return { ok: true, order: { ...order, items: [], payment: null } };
   });
 
-  return { ok: true, order: orderDetail(created.id)! };
+  if (!outcome.ok) return outcome;
+  return { ok: true, order: orderDetail(orderId)! };
 }
 
 const NEXT: Record<string, { from: OrderStatus[]; to: OrderStatus }> = {
@@ -202,26 +226,12 @@ export async function transitionOrder(
     };
   }
 
-  const now = new Date().toISOString();
+  const now = nowIso();
   await mutate((state) => {
     const target = state.orders.find((o) => o.id === id)!;
     target.status = rule.to;
     target.updatedAt = now;
     target.statusHistory.push({ status: rule.to, at: now });
-
-    if (rule.to === "served" && target.paymentMethod === "cash") {
-      target.paymentStatus = "paid";
-      const attempt = state.paymentAttempts.filter((p) => p.orderId === id).at(-1);
-      if (attempt) {
-        attempt.status = "succeeded";
-        attempt.reference = `CASH-${target.tableCode}-${Date.now().toString().slice(-5)}`;
-      }
-    }
-    if (rule.to === "cancelled" && target.paymentStatus === "paid") {
-      target.paymentStatus = "refunded";
-      const attempt = state.paymentAttempts.filter((p) => p.orderId === id).at(-1);
-      if (attempt) attempt.status = "failed";
-    }
   });
 
   return { ok: true, order: orderDetail(id)! };
